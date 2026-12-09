@@ -71,7 +71,6 @@ async function sha256Hex(plainText) {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic hash if opened on non-HTTPS/file context without subtle crypto
   let h = 0x811c9dc5;
   for (let i = 0; i < plainText.length; i += 1) {
     h ^= plainText.charCodeAt(i);
@@ -202,20 +201,46 @@ async function createSeedDatabase() {
 class LedgerService {
   constructor() {
     this.db = null;
+    this.initPromise = null;
   }
 
   async init() {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      this.db = JSON.parse(raw);
-    } else {
+    if (this.initPromise) {
+      return this.initPromise;
+    }
+    this.initPromise = (async () => {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.transactions)) {
+            this.db = {
+              users: parsed.users,
+              transactions: parsed.transactions,
+              sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+            };
+            return;
+          }
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
       this.db = await createSeedDatabase();
       this.persist();
+    })();
+    return this.initPromise;
+  }
+
+  async ensureDb() {
+    if (!this.db) {
+      await this.init();
     }
   }
 
   persist() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+    if (this.db) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+    }
   }
 
   sanitizeUser(user) {
@@ -225,6 +250,9 @@ class LedgerService {
   }
 
   requireSession(token) {
+    if (!this.db || !this.db.sessions || !this.db.users) {
+      throw new Error('Wallet database is still initializing. Please try again.');
+    }
     const userId = this.db.sessions[token];
     if (!userId) {
       throw new Error('Session expired or unauthorized. Please sign in again.');
@@ -237,6 +265,7 @@ class LedgerService {
   }
 
   async login(identifier, password) {
+    await this.ensureDb();
     const norm = String(identifier || '').trim().toLowerCase();
     if (!norm || !password) {
       throw new Error('Please enter your email/handle/wallet ID and password.');
@@ -261,6 +290,7 @@ class LedgerService {
   }
 
   async register({ fullName, handle, phone, email, password, pin }) {
+    await this.ensureDb();
     const cleanName = String(fullName || '').trim();
     let cleanHandle = String(handle || '').trim().toLowerCase();
     if (cleanHandle && !cleanHandle.startsWith('@')) cleanHandle = `@${cleanHandle}`;
@@ -321,14 +351,16 @@ class LedgerService {
     return { token, user: this.sanitizeUser(newUser) };
   }
 
-  logout(token) {
+  async logout(token) {
+    await this.ensureDb();
     if (token && this.db.sessions[token]) {
       delete this.db.sessions[token];
       this.persist();
     }
   }
 
-  getWalletSnapshot(token) {
+  async getWalletSnapshot(token) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
@@ -354,7 +386,8 @@ class LedgerService {
     };
   }
 
-  updateProfile(token, { fullName, phone, email }) {
+  async updateProfile(token, { fullName, phone, email }) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     const cleanName = String(fullName || '').trim();
     const cleanPhone = String(phone || '').trim();
@@ -375,7 +408,8 @@ class LedgerService {
     return this.sanitizeUser(user);
   }
 
-  toggleVerification(token) {
+  async toggleVerification(token) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     user.verified = !user.verified;
     this.persist();
@@ -383,6 +417,7 @@ class LedgerService {
   }
 
   async changePin(token, currentPin, newPin) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     if (!/^\d{4}$/.test(String(currentPin || ''))) {
       throw new Error('Enter your current 4-digit PIN.');
@@ -408,7 +443,8 @@ class LedgerService {
     }
   }
 
-  lookupRecipient(token, query) {
+  async lookupRecipient(token, query) {
+    await this.ensureDb();
     const sender = this.requireSession(token);
     const q = String(query || '').trim().toLowerCase();
     if (!q) throw new Error('Enter a recipient @handle, Wallet ID, or email.');
@@ -432,7 +468,8 @@ class LedgerService {
     };
   }
 
-  getSuggestedPeers(token) {
+  async getSuggestedPeers(token) {
+    await this.ensureDb();
     const sender = this.requireSession(token);
     return this.db.users
       .filter((u) => u.id !== sender.id)
@@ -440,6 +477,7 @@ class LedgerService {
   }
 
   async executeP2PTransfer(token, { recipientHandleOrId, amountCentavos, note, pin }) {
+    await this.ensureDb();
     const sender = this.requireSession(token);
     await this.verifyUserPin(sender, pin);
 
@@ -450,7 +488,7 @@ class LedgerService {
       throw new Error('Insufficient available balance for this transfer.');
     }
 
-    const snap = this.getWalletSnapshot(token);
+    const snap = await this.getWalletSnapshot(token);
     if (snap.dailyOutgoingCentavos + amountCentavos > DAILY_OUTGOING_LIMIT_CENTAVOS) {
       throw new Error('This transfer exceeds your ₱100,000.00 daily outgoing limit.');
     }
@@ -504,7 +542,8 @@ class LedgerService {
     return senderTx;
   }
 
-  executeCashIn(token, { channel, sourceLabel, amountCentavos }) {
+  async executeCashIn(token, { channel, sourceLabel, amountCentavos }) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     if (!Number.isInteger(amountCentavos) || amountCentavos <= 0) {
       throw new Error('Cash-in amount must be greater than ₱0.00.');
@@ -532,6 +571,7 @@ class LedgerService {
   }
 
   async executeCashOut(token, { channel, accountLabel, amountCentavos, pin }) {
+    await this.ensureDb();
     const user = this.requireSession(token);
     await this.verifyUserPin(user, pin);
 
@@ -546,7 +586,7 @@ class LedgerService {
       throw new Error('Insufficient balance to cover withdrawal amount plus fee.');
     }
 
-    const snap = this.getWalletSnapshot(token);
+    const snap = await this.getWalletSnapshot(token);
     if (snap.dailyOutgoingCentavos + amountCentavos > DAILY_OUTGOING_LIMIT_CENTAVOS) {
       throw new Error('Withdrawal exceeds your daily outgoing limit.');
     }
@@ -751,14 +791,14 @@ function renderProfile() {
   el.profEmail.value = user.email;
 }
 
-function refreshAll() {
+async function refreshAll() {
   if (!state.token) {
     state.snapshot = null;
     syncViewVisibility();
     return;
   }
   try {
-    state.snapshot = service.getWalletSnapshot(state.token);
+    state.snapshot = await service.getWalletSnapshot(state.token);
     syncViewVisibility();
     renderDashboard();
     renderActivityLedger();
@@ -801,8 +841,8 @@ function openReceiptModal(txId) {
   `);
 }
 
-function openSendModal() {
-  const peers = service.getSuggestedPeers(state.token);
+async function openSendModal() {
+  const peers = await service.getSuggestedPeers(state.token);
   openModal('Send Money (P2P)', `
     <form id="send-form" class="stack-form" novalidate>
       <div class="field">
@@ -838,10 +878,10 @@ function openSendModal() {
   const preview = document.getElementById('recipient-preview');
   const errEl = document.getElementById('send-error');
 
-  function runLookup() {
+  async function runLookup() {
     errEl.textContent = '';
     try {
-      const found = service.lookupRecipient(state.token, recInput.value);
+      const found = await service.lookupRecipient(state.token, recInput.value);
       preview.classList.remove('hidden');
       preview.innerHTML = `<strong>${found.fullName}</strong> (${found.handle}) · <code>${found.walletId}</code> · ${found.verified ? 'Verified' : 'Unverified'}`;
       return found;
@@ -865,7 +905,7 @@ function openSendModal() {
     if (state.isSubmitting) return;
     errEl.textContent = '';
 
-    const recipient = runLookup();
+    const recipient = await runLookup();
     if (!recipient) return;
 
     const amountCentavos = parseMajorToCentavos(form.amount.value);
@@ -894,7 +934,7 @@ function openSendModal() {
         note: form.note.value,
         pin: form.pin.value,
       });
-      refreshAll();
+      await refreshAll();
       closeModal();
       showToast(`Sent ${formatMoney(tx.amountCentavos, state.currency, false)} to ${recipient.fullName}`, 'success');
     } catch (err) {
@@ -951,7 +991,7 @@ function openCashInModal() {
   form.channel.addEventListener('change', updateBreakdown);
   form.amount.addEventListener('input', updateBreakdown);
 
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.isSubmitting) return;
     errEl.textContent = '';
@@ -968,12 +1008,12 @@ function openCashInModal() {
     btn.textContent = 'Crediting Wallet...';
 
     try {
-      const tx = service.executeCashIn(state.token, {
+      const tx = await service.executeCashIn(state.token, {
         channel: form.channel.value,
         sourceLabel: form.source.value,
         amountCentavos,
       });
-      refreshAll();
+      await refreshAll();
       closeModal();
       showToast(`Added ${formatMoney(tx.amountCentavos, state.currency, false)} to your wallet`, 'success');
     } catch (err) {
@@ -1059,7 +1099,7 @@ function openCashOutModal() {
         amountCentavos,
         pin: form.pin.value,
       });
-      refreshAll();
+      await refreshAll();
       closeModal();
       showToast(`Cash out ${tx.status.toLowerCase()} (${tx.id})`, 'success');
     } catch (err) {
@@ -1141,7 +1181,7 @@ el.loginForm.addEventListener('submit', async (e) => {
     const res = await service.login(el.loginForm.identifier.value, el.loginForm.password.value);
     state.token = res.token;
     sessionStorage.setItem(SESSION_KEY, res.token);
-    refreshAll();
+    await refreshAll();
     showToast(`Signed in as ${res.user.fullName}`, 'success');
   } catch (err) {
     el.loginError.textContent = err.message;
@@ -1166,7 +1206,7 @@ el.registerForm.addEventListener('submit', async (e) => {
     });
     state.token = res.token;
     sessionStorage.setItem(SESSION_KEY, res.token);
-    refreshAll();
+    await refreshAll();
     showToast('Wallet created with ₱5,000.00 starter balance!', 'success');
   } catch (err) {
     el.registerError.textContent = err.message;
@@ -1175,11 +1215,11 @@ el.registerForm.addEventListener('submit', async (e) => {
   }
 });
 
-el.logoutBtn.addEventListener('click', () => {
-  service.logout(state.token);
+el.logoutBtn.addEventListener('click', async () => {
+  await service.logout(state.token);
   state.token = null;
   sessionStorage.removeItem(SESSION_KEY);
-  refreshAll();
+  await refreshAll();
   showToast('Signed out securely');
 });
 
@@ -1197,8 +1237,10 @@ el.toggleBalanceBtn.addEventListener('click', () => {
 });
 
 el.copyWalletIdBtn.addEventListener('click', () => {
-  navigator.clipboard?.writeText(state.snapshot.user.walletId);
-  showToast('Wallet ID copied', 'success');
+  if (state.snapshot?.user?.walletId) {
+    navigator.clipboard?.writeText(state.snapshot.user.walletId);
+    showToast('Wallet ID copied', 'success');
+  }
 });
 
 document.querySelectorAll('[data-route]').forEach((btn) => {
@@ -1227,16 +1269,16 @@ document.addEventListener('click', (e) => {
   input.addEventListener('change', renderActivityLedger);
 });
 
-el.profileForm.addEventListener('submit', (e) => {
+el.profileForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   el.profileMsg.className = 'form-feedback';
   try {
-    service.updateProfile(state.token, {
+    await service.updateProfile(state.token, {
       fullName: el.profFullname.value,
       phone: el.profPhone.value,
       email: el.profEmail.value,
     });
-    refreshAll();
+    await refreshAll();
     el.profileMsg.textContent = 'Profile updated.';
   } catch (err) {
     el.profileMsg.classList.add('error');
@@ -1244,9 +1286,9 @@ el.profileForm.addEventListener('submit', (e) => {
   }
 });
 
-el.toggleKycBtn.addEventListener('click', () => {
-  service.toggleVerification(state.token);
-  refreshAll();
+el.toggleKycBtn.addEventListener('click', async () => {
+  await service.toggleVerification(state.token);
+  await refreshAll();
   showToast('Account verification status updated', 'success');
 });
 
@@ -1270,5 +1312,5 @@ el.modalBackdrop.addEventListener('click', (e) => {
 
 (async function boot() {
   await service.init();
-  refreshAll();
+  await refreshAll();
 })();
