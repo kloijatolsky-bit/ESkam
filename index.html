@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayPulse — Full-Stack E-Wallet</title>
+  <link rel="stylesheet" href="wallet.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- AUTHENTICATION VIEW -->
+  <section id="auth-view" class="auth-shell" aria-label="Authentication">
+    <div class="auth-card">
+      <div class="brand-header">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="2" y="5" width="20" height="14" rx="3" />
+            <path d="M2 10h20" />
+            <circle cx="16.5" cy="14.5" r="1.2" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">PayPulse</h1>
+          <p class="brand-subtitle">Instant P2P, Cash-In/Out &amp; Audited Ledger</p>
+        </div>
+      </div>
+
+      <div class="tab-bar" role="tablist" aria-label="Login or Register">
+        <button type="button" id="tab-login" class="tab-btn active" role="tab" aria-selected="true" aria-controls="login-form">Sign In</button>
+        <button type="button" id="tab-register" class="tab-btn" role="tab" aria-selected="false" aria-controls="register-form">Create Account</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form" novalidate>
+        <div class="field">
+          <label for="login-identifier">Email, @Handle, or Wallet ID</label>
+          <input id="login-identifier" name="identifier" type="text" autocomplete="username" placeholder="alex@paypulse.ph or @alexm" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <p id="login-error" class="form-error" role="alert"></p>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">Sign In to Wallet</button>
+
+        <div class="demo-box">
+          <div class="demo-info">
+            <strong>Demo Account Ready</strong>
+            <span>User: <code>alex@paypulse.ph</code> · Pass: <code>Wallet123!</code> · PIN: <code>1234</code></span>
+          </div>
+          <button type="button" id="btn-demo-login" class="btn btn-secondary btn-sm">Fill &amp; Sign In</button>
+        </div>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="auth-form hidden" novalidate>
+        <div class="field">
+          <label for="reg-fullname">Full Name</label>
+          <input id="reg-fullname" name="fullName" type="text" placeholder="Maya Santos" required />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-handle">Handle (@username)</label>
+            <input id="reg-handle" name="handle" type="text" placeholder="@mayasantos" required />
+          </div>
+          <div class="field">
+            <label for="reg-phone">Mobile Number</label>
+            <input id="reg-phone" name="phone" type="tel" placeholder="+63 917 555 0142" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="reg-email">Email Address</label>
+          <input id="reg-email" name="email" type="email" autocomplete="email" placeholder="maya@example.com" required />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-password">Password (min 6 chars)</label>
+            <input id="reg-password" name="password" type="password" autocomplete="new-password" placeholder="Create password" required />
+          </div>
+          <div class="field">
+            <label for="reg-pin">4-Digit Transaction PIN</label>
+            <input id="reg-pin" name="pin" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="e.g. 4321" required />
+          </div>
+        </div>
+        <p id="register-error" class="form-error" role="alert"></p>
+        <button type="submit" id="register-submit" class="btn btn-primary btn-block">Create Wallet Account</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- MAIN WALLET APPLICATION -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button type="button" class="brand-compact" id="brand-home-btn" aria-label="Go to Wallet Dashboard">
+          <span class="brand-logo sm" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <rect x="2" y="5" width="20" height="14" rx="3" />
+              <path d="M2 10h20" />
+            </svg>
+          </span>
+          <span class="brand-name">PayPulse</span>
+        </button>
+
+        <nav class="desktop-nav" aria-label="Primary Navigation">
+          <button type="button" class="nav-pill active" data-route="dashboard">Dashboard</button>
+          <button type="button" class="nav-pill" data-route="activity">Activity</button>
+          <button type="button" class="nav-pill" data-route="profile">Profile &amp; PIN</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <label for="currency-select" class="sr-only">Display Currency</label>
+          <select id="currency-select" class="currency-select" aria-label="Display Currency">
+            <option value="PHP">PHP ₱</option>
+            <option value="USD">USD $</option>
+          </select>
+          <button type="button" id="logout-btn" class="btn btn-ghost btn-sm" aria-label="Sign out">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB 1: DASHBOARD -->
+      <section id="route-dashboard" class="route-panel" aria-label="Wallet Dashboard">
+        <div class="welcome-row">
+          <div>
+            <p class="eyebrow">Welcome back</p>
+            <h2 id="dash-greeting" class="page-title">Alex Morgan</h2>
+          </div>
+          <span id="dash-kyc-badge" class="badge badge-success">Verified</span>
+        </div>
+
+        <div class="balance-card">
+          <div class="balance-top">
+            <div>
+              <span class="balance-label">Available Balance</span>
+              <div class="balance-display-row">
+                <span id="dash-balance" class="balance-amount tabular">₱24,850.00</span>
+                <button type="button" id="toggle-balance-btn" class="icon-btn light" aria-label="Toggle balance visibility" title="Show or hide balance">
+                  <svg id="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="wallet-id-box">
+              <span class="wallet-id-label">Wallet ID</span>
+              <div class="wallet-id-copy">
+                <code id="dash-wallet-id">WLT-884120</code>
+                <button type="button" id="copy-wallet-id-btn" class="chip-btn" aria-label="Copy Wallet ID">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="limit-bar-wrap">
+            <div class="limit-meta">
+              <span>Daily Outgoing Limit</span>
+              <span id="dash-limit-text" class="tabular">₱0.00 / ₱100,000.00 used</span>
+            </div>
+            <div class="progress-track">
+              <div id="dash-limit-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="quick-actions" role="group" aria-label="Quick Wallet Actions">
+          <button type="button" class="action-tile" data-open-modal="send">
+            <span class="action-icon send-bg" aria-hidden="true">↗</span>
+            <span class="action-label">Send Money</span>
+          </button>
+          <button type="button" class="action-tile" data-open-modal="cash-in">
+            <span class="action-icon in-bg" aria-hidden="true">+</span>
+            <span class="action-label">Cash In</span>
+          </button>
+          <button type="button" class="action-tile" data-open-modal="cash-out">
+            <span class="action-icon out-bg" aria-hidden="true">↓</span>
+            <span class="action-label">Cash Out</span>
+          </button>
+          <button type="button" class="action-tile" data-open-modal="receive">
+            <span class="action-icon recv-bg" aria-hidden="true">QR</span>
+            <span class="action-label">Receive</span>
+          </button>
+        </div>
+
+        <!-- Recent Activity Preview -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Recent Activity</h3>
+            <button type="button" id="see-all-activity-btn" class="link-btn">View All</button>
+          </div>
+          <div id="recent-activity-list" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: FULL TRANSACTION HISTORY -->
+      <section id="route-activity" class="route-panel hidden" aria-label="Transaction History">
+        <div class="section-head">
+          <div>
+            <h2 class="page-title">Transaction Ledger</h2>
+            <p class="page-subtitle">Immutable audit log of all transfers, cash-ins, and withdrawals.</p>
+          </div>
+        </div>
+
+        <div class="card filter-card">
+          <div class="filter-grid">
+            <div class="field">
+              <label for="filter-search">Search Counterparty or Ref ID</label>
+              <input id="filter-search" type="search" placeholder="e.g. Elena, TXN-9021, InstaPay" />
+            </div>
+            <div class="field">
+              <label for="filter-type">Type</label>
+              <select id="filter-type">
+                <option value="ALL">All Types</option>
+                <option value="CASH_IN">Cash In</option>
+                <option value="SEND">Send</option>
+                <option value="RECEIVE">Receive</option>
+                <option value="CASH_OUT">Cash Out</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="filter-status">Status</label>
+              <select id="filter-status">
+                <option value="ALL">All Statuses</option>
+                <option value="Completed">Completed</option>
+                <option value="Pending">Pending</option>
+                <option value="Failed">Failed</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="full-activity-list" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PROFILE & SECURITY -->
+      <section id="route-profile" class="route-panel hidden" aria-label="Account Profile and Security">
+        <div class="section-head">
+          <div>
+            <h2 class="page-title">Account Profile &amp; Security</h2>
+            <p class="page-subtitle">Manage your identity, contact details, and 4-digit transaction PIN.</p>
+          </div>
+        </div>
+
+        <div class="profile-grid">
+          <div class="card">
+            <div class="profile-banner">
+              <div id="profile-avatar" class="avatar-lg" aria-hidden="true">AM</div>
+              <div>
+                <h3 id="profile-display-name">Alex Morgan</h3>
+                <p id="profile-meta" class="muted">@alexm · WLT-884120</p>
+                <div class="kyc-row">
+                  <span id="profile-kyc-status" class="badge badge-success">Verified</span>
+                  <button type="button" id="toggle-kyc-btn" class="btn btn-secondary btn-xs">Toggle Verification</button>
+                </div>
+              </div>
+            </div>
+
+            <form id="profile-form" class="stack-form" novalidate>
+              <div class="field">
+                <label for="prof-fullname">Full Name</label>
+                <input id="prof-fullname" name="fullName" type="text" required />
+              </div>
+              <div class="field">
+                <label for="prof-phone">Mobile / Contact Handle</label>
+                <input id="prof-phone" name="phone" type="tel" required />
+              </div>
+              <div class="field">
+                <label for="prof-email">Email Address</label>
+                <input id="prof-email" name="email" type="email" required />
+              </div>
+              <p id="profile-msg" class="form-feedback" role="status"></p>
+              <button type="submit" id="profile-save-btn" class="btn btn-primary">Save Profile Changes</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Change Transaction PIN</h3>
+            <p class="muted small-copy">Required before authorizing P2P transfers or bank withdrawals.</p>
+            <form id="pin-form" class="stack-form" novalidate>
+              <div class="field">
+                <label for="current-pin">Current 4-Digit PIN</label>
+                <input id="current-pin" name="currentPin" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="••••" required />
+              </div>
+              <div class="field">
+                <label for="new-pin">New 4-Digit PIN</label>
+                <input id="new-pin" name="newPin" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="••••" required />
+              </div>
+              <p id="pin-msg" class="form-feedback" role="status"></p>
+              <button type="submit" id="pin-save-btn" class="btn btn-secondary">Update Transaction PIN</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- MOBILE BOTTOM NAVIGATION -->
+    <nav class="bottom-nav" aria-label="Mobile Navigation">
+      <button type="button" class="bottom-nav-btn active" data-route="dashboard">
+        <span aria-hidden="true">⌂</span>
+        <span>Wallet</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-route="activity">
+        <span aria-hidden="true">⇄</span>
+        <span>Activity</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-route="profile">
+        <span aria-hidden="true">◉</span>
+        <span>Profile</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ACTION & RECEIPT MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Action</h3>
+        <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="wallet.js"></script>
+</body>
+</html>
